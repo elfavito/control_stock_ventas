@@ -1,8 +1,9 @@
 // lib/main.dart
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
-// ignore: unused_import
-import 'package:proyecto_control_stock/services/shared_preferences.dart';
+import 'package:proyecto_control_stock/screens/product_list_screen.dart';
+import 'package:proyecto_control_stock/screens/sale_history_screen.dart';
+import 'package:proyecto_control_stock/screens/sale_screen.dart';
 import 'services/sqlite_service.dart';
 import 'screens/home_screen.dart';
 import 'controllers/product_controller.dart';
@@ -11,15 +12,14 @@ import '../services/data_storage_service.dart';
 
 import 'package:path/path.dart';
 import 'dart:io'; // Necesario para Directory.current
+import 'services/notification_service.dart'; // Import the new service
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Get.putAsync<IDataStorageService>(() async {
     IDataStorageService service;
 
-    // --- ELIGE TU SERVICIO DE ALMACENAMIENTO AQUÍ ---
-
-    // Opción 1: Usar SQLiteService
+    // Usar SQLiteService
     final String currentDir = Directory.current.path;
     final String databasePath = join(currentDir, 'database');
     final Directory databaseDir = Directory(databasePath);
@@ -29,14 +29,16 @@ void main() async {
     }
     final String finalDbPath = join(databasePath, 'proyecto_control_stock.db');
     service = SQLiteService(customDatabasePath: finalDbPath);
-    // ------------------------------------------------------------------
-    // Opción 2:
-    //  service = SharedPreferencesService();
     await service.init(); // Inicializa el servicio seleccionado
     return service; // Devuelve la instancia inicializada a GetX
   }, permanent: true);
-  Get.put(ProductController(storageService: Get.find<IDataStorageService>()));
-  Get.put(SaleController(storageService: Get.find<IDataStorageService>()));
+  Get.put(NotificationService()); // Register NotificationService
+  Get.put(ProductController(
+      storageService: Get.find<IDataStorageService>(),
+      notificationService: Get.find<NotificationService>()));
+  Get.put(SaleController(
+      storageService: Get.find<IDataStorageService>(),
+      notificationService: Get.find<NotificationService>()));
 //todo: buscar beneficios del get.page y el lazy-loading
   runApp(const MyApp());
 }
@@ -47,6 +49,13 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return GetMaterialApp(
+      initialRoute: '/',
+  getPages: [
+    GetPage(name: '/', page: () => const HomeScreen()),
+    GetPage(name: '/sales', page: () => SaleScreen()),
+    GetPage(name: '/products', page: () => ProductListScreen()),
+    GetPage(name: '/history', page: () => SaleHistoryScreen()),
+  ],
       color: Colors.amber,
       debugShowCheckedModeBanner: false,
       title: 'Stock Manager',
@@ -54,7 +63,6 @@ class MyApp extends StatelessWidget {
         primarySwatch: Colors.blue,
         visualDensity: VisualDensity.adaptivePlatformDensity,
       ),
-      home: const HomeScreen(),
     );
   }
 }

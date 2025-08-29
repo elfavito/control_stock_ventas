@@ -3,6 +3,7 @@
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import '../controllers/sale_controller.dart';
+import '../widgets/calculation_row.dart'; // Import the new widget
 
 class SaleScreen extends StatelessWidget {
   SaleScreen({super.key});
@@ -14,96 +15,107 @@ class SaleScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // ever(saleController.receivedAmount, (double value) {
-    //   if (receivedAmountController.text != value.toStringAsFixed(2) &&
-    //       value == 0.0) {
-    //     // Solo actualiza si el valor es 0 para evitar loops o sobreescritura constante
-    //     // y si el texto actual no es ya "0.00"
-    //     receivedAmountController.text =
-    //         value.toStringAsFixed(2); //Convierte el número a un String
-    //   } else if (value != 0.0 && receivedAmountController.text == "0.00") {
-    //     // Si el usuario empieza a escribir, no fuerza a 0.00
-    //   }
-    // });
+    // Oye, cuando termines de dibujar este frame en la pantalla
+    // y todos los widgets estén completamente construidos y listos, por favor, ejecuta esta función".
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      saleController.requestBarcodeFocus();
+      //asegura que el foco del campo de texto de código de barras se solicite después de que la pantalla se haya construido por completo.
+    });
+
+    ever(saleController.resetTrigger, (bool reset) {
+      if (reset) {
+        barcodeInputController.clear();
+        receivedAmountController.text = '0.00';
+        saleController.resetTrigger.value =
+            false; // Reset the trigger after handling
+        saleController.requestBarcodeFocus(); // Request focus again after reset
+      }
+    });
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Terminal de Venta'),
+        title: const Text('Terminal de Venta', style: TextStyle(fontSize: 22)),
         backgroundColor: Colors.green.shade700,
         foregroundColor: Colors.white,
-        actions: [
+        actions: const [
           IconButton(
-            icon: const Icon(Icons.refresh),
-            onPressed: () {
-              saleController.resetSale();
-              receivedAmountController.text = '0.00';
-            },
+            icon: Icon(Icons.refresh, size: 30),
+            onPressed: null, // Will be handled by the controller
             tooltip: 'Nueva Venta',
           ),
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(8.0),
+        padding: const EdgeInsets.all(12.0),
         child: Column(
           children: [
-            // Sección de entrada de Código de Barras
             TextField(
+              style: const TextStyle(fontSize: 18),
               controller: barcodeInputController,
+              focusNode: saleController.barcodeFocusNode, // Associate FocusNode
               decoration: InputDecoration(
                 labelText: 'Código de Barras / Producto',
+                labelStyle: const TextStyle(fontSize: 18),
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
-                  icon: const Icon(Icons.add_shopping_cart),
+                  icon: const Icon(Icons.add_shopping_cart, size: 30),
                   onPressed: () {
                     saleController
                         .addProductToSale(barcodeInputController.text.trim());
                     barcodeInputController
                         .clear(); // Limpiar el campo después de añadir
+                    saleController.requestBarcodeFocus(); // Request focus again
                   },
                 ),
               ),
               keyboardType:
                   TextInputType.number, // Para facilitar la entrada de números
               onSubmitted: (value) {
-                // Añadir al presionar Enter/Done en el teclado
                 saleController.addProductToSale(value.trim());
                 barcodeInputController.clear();
+                saleController.requestBarcodeFocus(); // Request focus again
               },
             ),
             const SizedBox(height: 10),
-
-            // Lista de productos de la venta
             Expanded(
               child: Obx(
                 () {
                   if (saleController.currentSaleItems.isEmpty) {
                     return const Center(
-                        child: Text('No hay productos en esta venta.'));
+                        child: Text('No hay productos en esta venta.', style: TextStyle(fontSize: 18)));
                   }
                   return ListView.builder(
                     itemCount: saleController.currentSaleItems.length,
                     itemBuilder: (context, index) {
                       final item = saleController.currentSaleItems[index];
                       return Card(
-                        margin: const EdgeInsets.symmetric(vertical: 4.0),
+                        margin: const EdgeInsets.symmetric(vertical: 6.0),
                         child: ListTile(
-                          title:
-                              Text('${item.productName} (x${item.quantity})'),
+                          title: Text(
+                            '${item.productName} (x${item.quantity})',
+                            style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                          ),
                           subtitle: Text(
-                              'Cód: ${item.productBarcode} - Precio Unit: \$${item.priceAtSale.toStringAsFixed(2)}'),
+                            'Cód: ${item.productBarcode} - Precio Unit: ${item.priceAtSale.toStringAsFixed(2)}',
+                            style: const TextStyle(fontSize: 16),
+                          ),
                           trailing: Row(
-                            mainAxisSize: MainAxisSize
-                                .min, // Para que el Row no ocupe todo el ancho
+                            mainAxisSize: MainAxisSize.min,
                             children: [
                               Text(
-                                  '\$${(item.priceAtSale * item.quantity).toStringAsFixed(2)}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold)),
+                                (item.priceAtSale * item.quantity).toStringAsFixed(2),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 20,
+                                ),
+                              ),
                               IconButton(
-                                icon: const Icon(Icons.remove_circle,
-                                    color: Colors.red),
-                                onPressed: () =>
-                                    saleController.removeItemFromSale(item
-                                        .productBarcode), // Reduce cantidad o elimina
+                                icon: const Icon(
+                                  Icons.remove_circle,
+                                  color: Colors.red,
+                                  size: 35,
+                                ),
+                                onPressed: () => saleController
+                                    .removeItemFromSale(item.productBarcode),
                               ),
                             ],
                           ),
@@ -115,15 +127,18 @@ class SaleScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 10),
-
-            // Sección de Cálculos: TOTAL, RECIBIDO, VUELTO
             Container(
               padding: const EdgeInsets.all(12.0),
-              color: Colors.grey[200],
+              decoration: BoxDecoration(
+                color: Colors.grey[200],
+                borderRadius: BorderRadius.circular(10),
+              ),
               child: Column(
                 children: [
-                  _buildCalculationRow(
-                      'TOTAL', saleController.totalAmount, Colors.black),
+                  Obx(() => CalculationRow(
+                      label: 'TOTAL',
+                      value: saleController.totalAmount.value,
+                      color: Colors.black, fontSize: 22)),
                   const SizedBox(height: 8),
                   Row(
                     children: [
@@ -131,7 +146,7 @@ class SaleScreen extends StatelessWidget {
                           child: Text('RECIBIDO',
                               style: TextStyle(
                                   fontWeight: FontWeight.bold,
-                                  fontSize: 18,
+                                  fontSize: 20,
                                   color: Colors.blue))),
                       Expanded(
                         child: TextField(
@@ -140,13 +155,13 @@ class SaleScreen extends StatelessWidget {
                           textAlign: TextAlign.right,
                           style: const TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 18,
+                              fontSize: 20,
                               color: Colors.blue),
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(
-                                vertical: 8.0, horizontal: 8.0),
+                                vertical: 12.0, horizontal: 8.0), // Increased padding
                           ),
                           onChanged: (value) =>
                               saleController.setReceivedAmount(value),
@@ -155,28 +170,27 @@ class SaleScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  _buildCalculationRow(
-                      'VUELTO', saleController.changeAmount, Colors.purple),
+                  Obx(() => CalculationRow(
+                      label: 'VUELTO',
+                      value: saleController.changeAmount.value,
+                      color: Colors.purple, fontSize: 22)),
                 ],
               ),
             ),
-            const SizedBox(height: 10),
-
-            // Botones OK y Cancelar
+            const SizedBox(height: 15),
             Row(
               children: [
                 Expanded(
                   child: ElevatedButton(
                     onPressed: () {
                       saleController.processSale();
-                      receivedAmountController.text = '0.00'; //nuevo!
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.green,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      padding: const EdgeInsets.symmetric(vertical: 20), // Increased padding
                     ),
-                    child: const Text('OK - Procesar Venta'),
+                    child: const Text('OK - Procesar Venta', style: TextStyle(fontSize: 18)),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -184,39 +198,19 @@ class SaleScreen extends StatelessWidget {
                   child: ElevatedButton(
                     onPressed: () {
                       saleController.resetSale();
-                      receivedAmountController.text = '0.00';
                     },
                     style: ElevatedButton.styleFrom(
                       backgroundColor: Colors.red,
                       foregroundColor: Colors.white,
-                      padding: const EdgeInsets.symmetric(vertical: 15),
+                      padding: const EdgeInsets.symmetric(vertical: 20), // Increased padding
                     ),
-                    child: const Text('Cancelar'),
+                    child: const Text('Cancelar', style: TextStyle(fontSize: 18)),
                   ),
                 ),
               ],
             ),
           ],
         ),
-      ),
-    );
-  }
-
-  Widget _buildCalculationRow(
-      String label, RxDouble observableValue, Color color) {
-    return Obx(
-      () => Row(
-        children: [
-          Expanded(
-              child: Text(label,
-                  style: TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
-                      color: color))),
-          Text('\$${observableValue.value.toStringAsFixed(2)}',
-              style: TextStyle(
-                  fontWeight: FontWeight.bold, fontSize: 18, color: color)),
-        ],
       ),
     );
   }

@@ -19,8 +19,6 @@ class SharedPreferencesService implements IDataStorageService {
   Future<void> saveProducts(List<Product> products) async {
     final List<Map<String, dynamic>> productsJsonList = products.map((product) => product.toJson()).toList();
     await _prefs.setString(_productsKey, jsonEncode(productsJsonList));
-    // ignore: avoid_print
-    print('Productos guardados en SharedPreferences');
   }
 
   @override
@@ -37,7 +35,6 @@ class SharedPreferencesService implements IDataStorageService {
   Future<void> saveSales(List<Sale> sales) async {
     final List<Map<String, dynamic>> salesJsonList = sales.map((sale) => sale.toJson()).toList();
     await _prefs.setString(_salesHistoryKey, jsonEncode(salesJsonList));
-    print('Historial de ventas guardado en SharedPreferences');
   }
 
   @override

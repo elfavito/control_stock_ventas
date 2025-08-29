@@ -1,20 +1,21 @@
 import 'package:get/get.dart';
-import 'package:flutter/material.dart';
+import 'package:flutter/material.dart'; // Importa Material para FocusNode
 // ignore: unused_import
 import 'package:proyecto_control_stock/models/product_model.dart';
 import '../models/sale_model.dart';
 import 'product_controller.dart';
 import 'package:uuid/uuid.dart';
 import '../services/data_storage_service.dart'; // Importa la interfaz
+import '../services/notification_service.dart'; // Import the new service
 
 class SaleController extends GetxController {
   final ProductController productController = Get.find<ProductController>();
   final _uuid = const Uuid();
 
   late final IDataStorageService _storageService;
+  late final NotificationService _notificationService;
 
-  SaleController({required IDataStorageService storageService})
-      : _storageService = storageService;
+  late FocusNode barcodeFocusNode; // Declarar FocusNode
 
   var currentSaleItems = <SaleItem>[].obs;
   var totalAmount = 0.0.obs;
@@ -23,12 +24,28 @@ class SaleController extends GetxController {
 
   var salesHistory = <Sale>[].obs;
 
+  SaleController(
+      {required IDataStorageService storageService,
+      required NotificationService notificationService})
+      : _storageService = storageService,
+        _notificationService = notificationService;
+
   @override
   void onInit() {
     super.onInit();
     _loadSalesHistory();
     ever(currentSaleItems, (_) => _calculateTotal());
-    // No necesitamos un ever para salesHistory porque solo se guarda en processSale
+    barcodeFocusNode = FocusNode(); // Inicializar FocusNode
+  }
+
+  @override
+  void onClose() {
+    barcodeFocusNode.dispose(); // Desechar FocusNode
+    super.onClose();
+  }
+
+  void requestBarcodeFocus() {
+    barcodeFocusNode.requestFocus();
   }
 
   Future<void> _loadSalesHistory() async {
@@ -40,18 +57,34 @@ class SaleController extends GetxController {
     await _storageService.saveSales(salesHistory.toList());
   }
 
-  void addProductToSale(String barcode) {
-    final product = productController.findProductByBarcode(barcode);
+  void addProductToSale(String identifier) {
+    Product? product = productController.findProductByBarcode(identifier);
+    product ??= productController.findProductById(identifier);
+
     if (product == null) {
-      Get.snackbar('Error', 'Producto no encontrado.',
-          backgroundColor: Colors.red, colorText: Colors.white);
+      _notificationService.showError(
+          'Error', 'Producto no encontrado por código de barras ni por ID.');
       return;
     }
 
-    final existingItemIndex = currentSaleItems.indexWhere((item) => item.productBarcode == barcode);
-    if (existingItemIndex != -1) {//si ya hay uno aumenta la cantidad en uno
+    // Verificar stock disponible
+    final existingItemIndex = currentSaleItems
+        .indexWhere((item) => item.productBarcode == product!.barcode);
+    int currentQuantityInSale = 0;
+    if (existingItemIndex != -1) {
+      currentQuantityInSale = currentSaleItems[existingItemIndex].quantity;
+    }
+
+    if (product.stock <= currentQuantityInSale) {
+      _notificationService.showError(
+          'Error', 'No hay suficiente stock de ${product.name}.');
+      return;
+    }
+
+    if (existingItemIndex != -1) {
       final existingItem = currentSaleItems[existingItemIndex];
-      currentSaleItems[existingItemIndex] = existingItem.copyWith(quantity: existingItem.quantity + 1);
+      currentSaleItems[existingItemIndex] =
+          existingItem.copyWith(quantity: existingItem.quantity + 1);
     } else {
       currentSaleItems.add(SaleItem(
         productId: product.id,
@@ -61,8 +94,8 @@ class SaleController extends GetxController {
         quantity: 1,
       ));
     }
-    Get.snackbar('Éxito', '${product.name} añadido a la venta.',
-        backgroundColor: Colors.green, colorText: Colors.white);
+    _notificationService.showSuccess(
+        'Éxito', '${product.name} añadido a la venta.');
   }
 
   void _calculateTotal() {
@@ -80,16 +113,34 @@ class SaleController extends GetxController {
     changeAmount.value = receivedAmount.value - totalAmount.value;
   }
 
+  var resetTrigger = false.obs;
+
   void processSale() {
     if (currentSaleItems.isEmpty) {
-      Get.snackbar('Error', 'No hay ítems en la venta.',
-          backgroundColor: Colors.red, colorText: Colors.white);
+      _notificationService.showError('Error', 'No hay ítems en la venta.');
       return;
     }
     if (receivedAmount.value < totalAmount.value) {
-      Get.snackbar('Error', 'El monto recibido es insuficiente.',
-          backgroundColor: Colors.red, colorText: Colors.white);
+      _notificationService.showError(
+          'Error', 'El monto recibido es insuficiente.');
       return;
+    }
+
+    // Decrementar stock de los productos vendidos
+    for (var item in currentSaleItems) {
+      final product = productController.findProductById(item.productId);
+      if (product != null) {
+        product.stock -= item.quantity;
+        productController.updateProduct(
+            product.id,
+            product.barcode,
+            product.name,
+            product.price,
+            product.stock,
+            product.brand,
+            product.details,
+            product.minStockAlert);
+      }
     }
 
     final newSale = Sale(
@@ -104,8 +155,9 @@ class SaleController extends GetxController {
     salesHistory.add(newSale);
     _saveSalesHistory(); // Guarda la nueva venta
     resetSale();
-    Get.snackbar('Venta Exitosa', 'Venta registrada con éxito.',
-        backgroundColor: Colors.green, colorText: Colors.white);
+    resetTrigger.value = true; // Trigger the UI to reset controllers
+    _notificationService.showSuccess(
+        'Venta Exitosa', 'Venta registrada con éxito.');
   }
 
   void resetSale() {
@@ -113,6 +165,7 @@ class SaleController extends GetxController {
     totalAmount.value = 0.0;
     receivedAmount.value = 0.0;
     changeAmount.value = 0.0;
+    resetTrigger.value = false; // Reset the trigger
   }
 
   void removeItemFromSale(String barcode) {
@@ -125,17 +178,16 @@ class SaleController extends GetxController {
       } else {
         currentSaleItems.removeAt(index);
       }
-      Get.snackbar('Actualizado', '${item.productName} cantidad ajustada.',
-          backgroundColor: Colors.orange, colorText: Colors.white);
+      _notificationService.showWarning(
+          'Actualizado', '${item.productName} cantidad ajustada.');
     } else {
-      Get.snackbar('Error', 'Producto no en la venta.',
-          backgroundColor: Colors.red, colorText: Colors.white);
+      _notificationService.showError('Error', 'Producto no en la venta.');
     }
   }
 
   void deleteSaleItemCompletely(String barcode) {
     currentSaleItems.removeWhere((item) => item.productBarcode == barcode);
-    Get.snackbar('Eliminado', 'Producto $barcode eliminado de la venta.',
-        backgroundColor: Colors.red, colorText: Colors.white);
+    _notificationService.showWarning(
+        'Eliminado', 'Producto $barcode eliminado de la venta.');
   }
 }
