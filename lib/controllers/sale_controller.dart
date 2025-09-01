@@ -1,5 +1,6 @@
 import 'package:get/get.dart';
 import 'package:flutter/material.dart'; // Importa Material para FocusNode
+import 'package:intl/intl.dart';
 // ignore: unused_import
 import 'package:proyecto_control_stock/models/product_model.dart';
 import '../models/sale_model.dart';
@@ -23,6 +24,8 @@ class SaleController extends GetxController {
   var changeAmount = 0.0.obs;
 
   var salesHistory = <Sale>[].obs;
+  var groupedSales = <String, List<Sale>>{}.obs;
+  var dailyTotals = <String, double>{}.obs;
 
   SaleController(
       {required IDataStorageService storageService,
@@ -51,10 +54,30 @@ class SaleController extends GetxController {
   Future<void> _loadSalesHistory() async {
     final loadedSales = await _storageService.loadSales();
     salesHistory.assignAll(loadedSales);
+    _groupSalesByDay();
   }
 
   Future<void> _saveSalesHistory() async {
     await _storageService.saveSales(salesHistory.toList());
+  }
+
+  void _groupSalesByDay() {
+    final newGroupedSales = <String, List<Sale>>{};
+    final newDailyTotals = <String, double>{};
+    final sortedSales = List<Sale>.from(salesHistory);
+    sortedSales.sort((a, b) => b.saleDate.compareTo(a.saleDate));
+
+    for (var sale in sortedSales) {
+      final dayKey = DateFormat('yyyy-MM-dd').format(sale.saleDate);
+      if (newGroupedSales[dayKey] == null) {
+        newGroupedSales[dayKey] = [];
+        newDailyTotals[dayKey] = 0.0;
+      }
+      newGroupedSales[dayKey]!.add(sale);
+      newDailyTotals[dayKey] = newDailyTotals[dayKey]! + sale.totalAmount;
+    }
+    groupedSales.assignAll(newGroupedSales);
+    dailyTotals.assignAll(newDailyTotals);
   }
 
   void addProductToSale(String identifier) {
@@ -154,6 +177,7 @@ class SaleController extends GetxController {
 
     salesHistory.add(newSale);
     _saveSalesHistory(); // Guarda la nueva venta
+    _groupSalesByDay(); // Actualiza los grupos
     resetSale();
     resetTrigger.value = true; // Trigger the UI to reset controllers
     _notificationService.showSuccess(
